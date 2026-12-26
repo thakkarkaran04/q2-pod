@@ -257,6 +257,41 @@ def test_a_stamp_alone_is_a_blank_line_but_still_means_lrc(fw):
     assert lrc(fw, b'plain\n[00:01.00]  ') == []
 
 
+@pytest.mark.parametrize('tag,ms', [
+    (b'[offset:+500]', 1500), (b'[offset:500]', 1500), (b'[offset:-500]', 2500), (b'[Offset: 500 ]', 1500),  # plus: sooner
+    (b'[offset:0]', 2000), (b'[offset:]', 2000), (b'[offset:soon]', 2000), (b'[offset:+500', 2000), (b'[offsets:+500]', 2000),
+    (b'[length:03:20]', 2000),                                                                              # another tag's number
+    (b'[offset:1000000000]', 2000), (b'[offset:-1000000000]', 2000),                                        # no song's
+])
+def test_an_offset_tag_moves_the_lines(fw, tag, ms):
+    assert lrc(fw, tag + b'\n[00:02.00]a') == [(ms, b'a', [])]
+
+
+def test_an_offset_moves_every_line_and_word_stamp_wherever_its_tag_is(fw):
+    assert lrc(fw, b'[00:03.00][00:01.00]a\n[offset:+250]\n[00:02.00]<00:02.00>b <00:02.50>c') == [
+        (750, b'a', []), (1750, b'b c', [(1750, 0), (2250, 2)]), (2750, b'a', [])]
+
+
+def test_an_offset_past_lines_leaves_the_last_of_them_at_the_start(fw):
+    assert lrc(fw, b'[offset:+2000]\n[00:01.50]<00:01.50>b\n[00:01.00]a\n[00:03.00]c') == [
+        (-1, b'a', []), (0, b'b', [(0, 0)]), (1000, b'c', [])]
+    assert lrc(fw, b'[offset:+500]\n[00:00.00]title\n[00:00.20]a\n[00:00.20]its translation') == [
+        (-1, b'title', []), (0, b'a', []), (0, b'its translation', [])]
+    assert lrc(fw, b'[offset:+500]\n[00:00.00]title\n[00:00.50]a') == [(-1, b'title', []), (0, b'a', [])]  # to the ms
+
+
+def test_an_offset_after_a_stamp_is_that_lines_text(fw):
+    assert lrc(fw, b'[00:02.00][offset:+500]\n[00:03.00]a') == [(2000, b'[offset:+500]', []), (3000, b'a', [])]
+
+
+def test_the_longest_time_and_offset_stay_a_time(fw):
+    assert lrc(fw, b'[offset:-999999999]\n[9999:59.999]a') == [(1599999998, b'a', [])]
+
+
+def test_an_offset_leaves_unsynced_lines_untimed(fw):
+    assert lrc(fw, b'[offset:+500]\na') == [(FAR, b'a', [])]
+
+
 def test_a_line_loses_its_singer_marker(fw):
     assert lrc(fw, b'[00:16.898]v1:I ponder\n[00:18.00]v2: of something great') == [
         (16898, b'I ponder', []), (18000, b'of something great', [])]
@@ -661,6 +696,12 @@ def test_publish_decodes_utf8_and_puts_stamps_on_characters(fw):
     line = t.line[0]
     assert [t.text[i] for i in range(line.n)] == [0xe9, 0x61, 0x4f60, 0x62]
     assert [(t.mark[k].ms, t.mark[k].at) for k in range(line.marks)] == [(1500, 1), (2000, 2)]
+
+
+def test_the_line_playing_at_the_start_is_the_one_an_offset_brings_there(fw):
+    state(fw).tab = published(fw, b'[offset:+500]\n[00:00.00]title\n[00:00.20]a\n[00:06.00]b')
+    state(fw).next = None
+    assert [line_at(fw, ms) for ms in (0, 5499, 5500)] == [1, 1, 2]
 
 
 def test_publish_takes_a_lone_latin1_byte_as_a_character(fw):

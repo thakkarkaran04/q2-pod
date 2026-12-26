@@ -157,6 +157,9 @@ static int lrc_id(const char *s) {
     return 0;
 }
 
+/* ms less an LRC file's offset (lrc_parse), not before the song's start. */
+static int lrc_sooner(int ms, int offset) { return ms > offset ? ms - offset : 0; }
+
 /* Whether text, untimed, has a line the loader shows: one not blank and no ID tag. */
 int lrc_shows(const char *text) {
     char *copy = strdup(text), *e;
@@ -176,7 +179,12 @@ int lrc_shows(const char *text) {
  * into *mp, both calloc'd for the caller to free: how many lines, -1 out of memory. Each line goes
  * without the spaces at its ends, and a blank one (a stamp alone, an empty line, CR CR LF's) is
  * left out, so the rows keep an even spacing. Unsynced text (no stamp at all) keeps its lines, bar
- * the LRC ID tags. */
+ * the LRC ID tags. An "[offset:+500]" line, wherever it is, brings every line and word stamp that
+ * many ms sooner, a minus later; one of LRC_OFFSET ms or more either way is no song's. The line it
+ * leaves playing at the song's start is at 0 and those over by then at -1, so they don't light with
+ * it. ponytail: a .lrc of LYRIC_TAG_MAX bytes or more without word stamps keeps stock's reading
+ * (ringnav_lyric), so its times stay as written; shifting stock's own list would move them. */
+#define LRC_OFFSET 1000000000 /* with lrc_time's longest, still under LRC_FAR */
 static int lrc_parse(char *text, lrc_line **lp, lrc_mark **mp) {
     unsigned cap = 1, caps = 0, n = 0, nm = 0, len = 0;
     while (text[len] && len < LYRIC_TAG_MAX) ++len;
@@ -192,7 +200,7 @@ static int lrc_parse(char *text, lrc_line **lp, lrc_mark **mp) {
     lrc_line *l = *lp = calloc(cap, sizeof *l);
     lrc_mark *m = *mp = caps ? calloc(caps, sizeof *m) : 0;
     if (!l || (caps && !m)) return -1;
-    int synced = 0;
+    int synced = 0, offset = 0;
     for (char *s = text; *s;) {
         char *e = s, c, *line = s;
         int t[8], k;
@@ -206,11 +214,21 @@ static int lrc_parse(char *text, lrc_line **lp, lrc_mark **mp) {
         lrc_words(line, m, caps, &nm, k == 1);
         line = lrc_trim(line, m + first, nm - first);
         if (!*line) nm = first; /* blank */
+        /* offset is lrc_id's one key with an o first; its number is past "[offset:" */
+        if (!k && lrc_id(line) && (line[1] | 32) == 'o') offset = atoi(line + 8);
         for (int i = 0; i < (*line ? k ? k : (!synced && !lrc_id(line)) : 0) && n < cap; ++i)
             l[n] = (lrc_line){ k ? t[i] : LRC_FAR, (int)n, line, first, nm - first }, ++n;
         s = e + (c != 0) + (c == '\r' && e[1] == '\n');
     }
-    if (synced) qsort(l, n, sizeof *l, lrc_order);
+    if (offset <= -LRC_OFFSET || offset >= LRC_OFFSET) offset = 0;
+    if (synced) {
+        int on = -1; /* the written time of the line playing at the song's start */
+        qsort(l, n, sizeof *l, lrc_order);
+        for (unsigned i = 0; i < n && l[i].time <= offset; ++i) on = l[i].time;
+        for (unsigned i = 0; i < n; ++i)
+            l[i].time = l[i].time < on ? -1 : lrc_sooner(l[i].time, offset);
+        for (unsigned i = 0; i < nm; ++i) m[i].ms = lrc_sooner(m[i].ms, offset);
+    }
     return (int)n;
 }
 

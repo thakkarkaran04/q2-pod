@@ -31,6 +31,7 @@
   - With Bluetooth headphones linked but the music on a jack or USB DAC, the headphones no longer pause it when they disconnect or when you take them off.
   - **Era → Play All** plays an album split over several disc folders once, not once for each disc. **Play All** there and on Cover Flow’s **All Albums** starts at the first song still on the card, instead of stopping at a missing one. Decades before 1900 show their full year.
   - Lyrics files of 64 KB or more show all their lines again.
+  - Synced lyrics follow the timing correction some lyrics files carry (an **[offset:]** line), so they no longer run early or late.
   - Radio stations whose titles have accents show the artist and song instead of a blank line.
   - A server error at the start of a firmware or app download is tried again, instead of ending in **No update for this build**.
   - Turning **Wi-Fi** on while it is still switching off no longer leaves it dead.

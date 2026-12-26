@@ -14,8 +14,8 @@ from test_ratings_card import RC_FILE, RC_HEADER, Rc
 
 # lrc_space's spaces: none is left at a line's end
 SPACES = (b' ', b'\t', b'\v', b'\f', b'\xc2\xa0', b'\xe3\x80\x80', b'\xe2\x80\x8b', b'\xef\xbb\xbf')
-LRC = [  # tags, stamps to the hundredth with either separator, a line with two, each line ending; A2's word stamps; plain
-    b'[ar:Artist]\n[ti:Song]\n[00:01.00]one\n[00:02.50] two \n[01:02:50]three\n[00:04]four\n',
+LRC = [  # tags, an offset past the first line, stamps to the hundredth with either separator, a line with two, each line ending; A2's word stamps; plain
+    b'[ar:Artist]\n[ti:Song]\n[offset:+1500]\n[00:01.00]one\n[00:02.50] two \n[01:02:50]three\n[00:04]four\n',
     b'[00:03.00][00:01.00]chorus\r\n[00:02.123]verse\r\r\n[9999:59.999]\xe3\x80\x80end\xc2\xa0',
     b'[00:01.00]<00:01.00>one <00:01.50>two <00:02.00>three\n[00:03.00]  <00:03.00>four<00:04.00>  \n',
     b'plain\rtext \xe2\x80\x8b\n\xef\xbb\xbf\n\t<00:01.00>no stamp < 1\n',
@@ -100,11 +100,13 @@ def test_fuzz_lrc(fw):
             words = cut[text - buf:cut.index(b'\0', text - buf)]
             assert words and b'\n' not in words and b'\r' not in words
             assert not words.startswith(SPACES) and not words.endswith(SPACES)
-            assert 0 <= time < FAR if synced else (time, at, count) == (FAR, i, 0)
+            assert -1 <= time < FAR if synced else (time, at, count) == (FAR, i, 0)  # -1: over by the start, from an offset
             assert mark + count <= room and not (count and shown[text] > 1)  # a line shown twice has none
             offsets = [marks[k][1] for k in range(mark, mark + count)]
             assert offsets == sorted(offsets) and all(k <= len(words) for k in offsets)
             assert all(0 <= marks[k][0] < FAR for k in range(mark, mark + count))
-        assert not synced or [line[:2] for line in lines] == sorted({line[:2] for line in lines})  # by time, then the file's order
+        over = sum(line[0] < 0 for line in lines)  # first, by their written times
+        assert all(line[0] < 0 for line in lines[:over])
+        assert not synced or [line[:2] for line in lines[over:]] == sorted({line[:2] for line in lines[over:]})  # by time, then the file's order
         for p in (buf, lp, mp):
             free(p)
